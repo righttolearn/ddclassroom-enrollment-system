@@ -1,0 +1,31 @@
+// Ineligible Email through the real functions. usage: node test_em7.js <project>
+const { makeWorld, seed } = require('./harness');
+const SRC = process.argv[2];
+function build() { const w = makeWorld(SRC), s = seed(w, { groupSize: 0, applicants: 2, results: 0, audit: 1, sims: 0 }), c = w.ctx, SH = w.K('SHEETS');
+  ['Assigned Reviewer', 'Current Stage', 'Pre-Application Decision', 'Updated At', 'Gibbon Application Status', 'Unique Code', 'Gibbon Code', 'Code Match', 'Entry Exam Grade'].forEach(n => { if (s.A.h(n) < 0) s.A.rows[0].push(n); });
+  const R = w.mk(SH.REVIEWS, ['Review ID', 'Applicant ID', 'Review Type', 'Reviewer Email', 'Decision', 'Notes', 'Reviewed At', 'Updated At']);
+  const E = w.mk(SH.EMAIL_LOG, ['Email ID', 'Applicant ID', 'Email Type', 'Template ID', 'Recipient Email', 'Subject', 'Sent By', 'Sent At', 'Status', 'Error Message', 'Delivery Key', 'Delivery Hash', 'Reconciled At']);
+  const set = (k, v, i = 1) => { s.A.rows[i][s.A.h(k)] = v; }, get = (k, i = 1) => s.A.rows[i][s.A.h(k)];
+  [1, 2].forEach(i => { set('Assigned Reviewer', 'rev@test.org', i); set('Current Stage', 'PRE_APPLICATION_REVIEW', i); set('Pre-Application Decision', 'PENDING', i); });
+  const as = (email, role) => { c.requireRole_ = need => { if (need !== role && !(need === 'ADMIN' && role === 'SUPER_ADMIN')) throw new Error('not authorized'); return { email, role }; }; c.getCurrentUserRecord_ = () => email ? { email, role } : null; };
+  c.getApplicationInvitationQueueStatusForApplicant_ = () => ''; as('rev@test.org', 'REVIEWER');
+  c.getEmailTemplate_ = id => ({ templateId: id, subject: 'Subject', body: '<p>Body {{name}}</p>', subjectDari: '', bodyDari: '' }); c.getSetting_ = () => ''; c.selectionJournalHash_ = v => 'a'.repeat(64);
+  const sent = []; c.GmailApp = { sendEmail: (...a) => { if (c.__mailFails) throw new Error('mail down'); sent.push(a); } };
+  const id = s.A.rows[1][0]; c.savePreApplicationReview(id, 'INELIGIBLE', 'Reason');
+  return { c, A: s.A, R, E, L: s.L, get, set, id, id2: s.A.rows[2][0], as, sent, actions: () => s.L.all().map(r => r.Action) }; }
+const T = (n, f) => { try { console.log('PASS', n, f() ?? ''); } catch (e) { console.log('FAIL', n, '->', e.message.slice(0, 140)); } };
+const eq = (a, b, m) => { if (a !== b) throw new Error(`${m}: got ${a}, expected ${b}`); };
+const refused = (f, part) => { try { f(); } catch (e) { if (!part || e.message.includes(part)) return; throw new Error('wrong: ' + e.message); } throw new Error('not refused'); };
+const send = (w, r = 'INE-00000001', id) => w.c.sendIneligibleEmail(id || w.id, r);
+T('the reviewer sends it once, logged and audited', () => { const w = build(); send(w); eq(w.sent.length, 1, 'sent'); eq(w.sent[0][0], w.get('Email'), 'recipient'); eq(w.E.all()[0].Status, 'SUCCESS', 'log'); if (!w.actions().includes('INELIGIBLE_EMAIL_SENT')) throw new Error('audit'); });
+T('the email does not include the reviewer note', () => { const w = build(); send(w); if (JSON.stringify(w.sent[0]).includes('Reason')) throw new Error('note leaked'); });
+T('a second click for the same decision is refused', () => { const w = build(); send(w); refused(() => send(w, 'INE-00000002'), 'already sent'); eq(w.sent.length, 1, 'sent'); });
+T('the same request is not sent twice', () => { const w = build(); send(w); send(w); eq(w.sent.length, 1, 'sent'); });
+T('the list shows when it was sent', () => { const w = build(); eq(w.c.getIneligibleApplicants().applicants[0].emailSentAt, undefined, 'before'); send(w); if (!w.c.getIneligibleApplicants().applicants[0].emailSentAt) throw new Error('not shown'); });
+T('a new decision after a reversal can be emailed again', () => { const w = build(); send(w); w.as('admin@test.org', 'ADMIN'); w.c.reversePreApplicationIneligible(w.id, 'ok'); w.as('rev@test.org', 'REVIEWER'); w.c.savePreApplicationReview(w.id, 'INELIGIBLE', 'Again'); eq(w.c.getIneligibleApplicants().applicants[0].emailSentAt, undefined, 'reset'); send(w, 'INE-00000003'); eq(w.sent.length, 2, 'sent'); });
+T('an Admin can send it', () => { const w = build(); w.as('admin@test.org', 'ADMIN'); send(w); eq(w.sent.length, 1, 'sent'); });
+T('another reviewer is refused', () => { const w = build(); w.as('other@test.org', 'REVIEWER'); refused(() => send(w), 'not assigned'); eq(w.sent.length, 0, 'sent'); });
+T('someone with no role is refused', () => { const w = build(); w.as('', 'NONE'); refused(() => send(w), 'not authorized'); });
+T('an applicant who is not Ineligible is refused', () => { const w = build(); refused(() => send(w, 'INE-00000001', w.id2), 'not marked'); eq(w.sent.length, 0, 'sent'); });
+T('Gibbon Ineligible can be sent', () => { const w = build(); w.set('Pre-Application Decision', 'APPROVED'); w.set('Current Stage', 'INVITED'); w.set('Gibbon Application Status', 'INELIGIBLE'); send(w); eq(w.sent.length, 1, 'sent'); });
+T('a mail failure is recorded and blocks an automatic resend', () => { const w = build(); w.c.__mailFails = true; refused(() => send(w), 'uncertain'); if (!w.actions().includes('INELIGIBLE_EMAIL_FAILED')) throw new Error('audit'); w.c.__mailFails = false; refused(() => send(w, 'INE-00000002'), 'uncertain'); eq(w.sent.length, 0, 'sent'); });
