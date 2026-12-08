@@ -1,0 +1,18 @@
+# Test results
+test_results.txt
+
+# Temporary and system files
+node_modules/
+.DS_Store
+Thumbs.db
+~$*
+*.tmp
+
+# Never upload data exports or backups (they may contain student data)
+*.xlsx
+*.csv
+*.zip
+
+# Never upload Google login files
+.clasp.json
+.clasprc.json
