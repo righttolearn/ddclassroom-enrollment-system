@@ -1,0 +1,22 @@
+# Load order of the .gs files (Apps Script runs files top to bottom in this order).
+00_Config.gs
+01_Triggers_Intake.gs
+02_WebApp.gs
+03_Core_Readers.gs
+04_Admin_Dashboard.gs
+05_Review.gs
+06_Invitations.gs
+07_Email.gs
+08_Audit_History.gs
+09_Settings_FieldMap.gs
+10_TestData.gs
+11_Applicant_Lookup.gs
+12_Core_Sheets.gs
+13_Intake_Sources.gs
+20_EntryExam.gs
+30_Interview.gs
+31_Selection.gs
+40_Enrollment.gs
+41_CodeOfConduct.gs
+SelectionRecovery.gs
+99_AdminAlerts.gs
